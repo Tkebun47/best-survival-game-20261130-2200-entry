@@ -67,11 +67,18 @@ export const STONE_PER_ROCK = 1;
 export const BERRIES_PER_BUSH = 1;
 export const BERRY_HUNGER = 18;
 export const MEAT_HUNGER = 30;
+export const COOKED_MEAT_HUNGER = 45;
+export const COOK_RANGE = 160;
 export const MEAT_DROP_CHANCE = 1;
 
 export const TREE_COUNT = 26;
 export const ROCK_COUNT = 14;
 export const BUSH_COUNT = 12;
+export const PINE_COUNT = 14;
+export const POND_X = 1450;
+export const POND_Y = 300;
+export const POND_RX = 190;
+export const POND_RY = 115;
 export const GRASS_TUFT_COUNT = 260;
 export const FLOWER_COUNT = 40;
 

@@ -3,9 +3,10 @@
 // fresh world, so each frame is what a short game really looks like, and the
 // same seed always gives the same frame.
 import { BEAR_HEALTH, DAYLIGHT_FRACTION, TORCH_COST, TRAP_COST } from './config.js';
+import { tryCookMeat } from './cooking.js';
 import { tryCraftTorch, tryPlaceTrap } from './crafting.js';
 import { createPlayer, tryBuild, tryGather } from './player.js';
-import { createWorld, nearestResource, stepWorld } from './world.js';
+import { createWorld, nearestCampfire, nearestResource, stepWorld } from './world.js';
 import { forceRain } from './weather.js';
 import { SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
 
@@ -29,11 +30,16 @@ function steerToward(player, x, y) {
 
 /** One autopilot tick: gather what is near, build before dusk, flee the dark. */
 export function autopilotInput(world, player) {
-  const input = { left: false, right: false, up: false, down: false, gather: false, attack: false, buildCampfire: false, buildShelter: false, craftTorch: false, placeTrap: false, eat: false, sleep: false };
+  const input = { left: false, right: false, up: false, down: false, gather: false, attack: false, buildCampfire: false, buildShelter: false, craftTorch: false, placeTrap: false, cook: false, eat: false, sleep: false };
   const nearestWolf = world.wolves.length > 0
     ? world.wolves.reduce((a, b) => (Math.hypot(a.x - player.x, a.y - player.y) < Math.hypot(b.x - player.x, b.y - player.y) ? a : b))
     : null;
   if (player.hunger < 45 && player.inventory.berry > 0) input.eat = true;
+  // Roast meat by the fire when hungry: +45 beats raw meat's +30.
+  if (player.hunger < 75 && player.inventory.meat > 0 && nearestCampfire(world, player.x, player.y, 160)) {
+    input.cook = true;
+    return input;
+  }
   if (nearestWolf && Math.hypot(nearestWolf.x - player.x, nearestWolf.y - player.y) < 110) {
     input.attack = true;
     return input;
@@ -84,6 +90,7 @@ export function simulate(world, player, seconds, sounds) {
     if (input.buildShelter) tryBuild(player, world, 'shelter', null);
     if (input.craftTorch) tryCraftTorch(player, world, null);
     if (input.placeTrap) tryPlaceTrap(player, world, null);
+    if (input.cook) tryCookMeat(player, world, null);
     if (input.eat) {
       if (player.inventory.meat > 0) player.inventory.meat -= 1;
       else if (player.inventory.berry > 0) player.inventory.berry -= 1;
@@ -114,13 +121,44 @@ export function simulate(world, player, seconds, sounds) {
  * start: title over a fresh dawn. rain: midday storm, torch lit, trap set,
  * player mid-chop. night: deep night, campfire lit, wolves circling, a bear
  * closing in, fireflies out. camp: morning of day two, shelter, campfire
- * and traps standing, player fed and safe.
+ * and traps standing, player fed and safe. fight: day two at the pond, the
+ * player mid-swing at a wolf, a second wolf closing in off screen.
  */
 export function stageShot(name, seed) {
   const world = createWorld(seed);
   const player = createPlayer(900, 650);
+  if (name === 'fight') {
+    simulate(world, player, 200, null);
+    world.wolves.length = 0;
+    world.bears.length = 0;
+    world.timeOfDay = 0.3;
+    world.day = 2;
+    // At the pond's edge: the axe mid-swing, one wolf in reach, and a
+    // second wolf off the bottom of the frame — the red danger arrow
+    // points at it.
+    player.x = 1150;
+    player.y = 340;
+    player.facing = 1;
+    player.swingTimer = 0.15;
+    player.swingKind = 'attack';
+    player.health = 62;
+    player.hunger = 58;
+    player.inventory.wood = 7;
+    player.inventory.stone = 5;
+    player.inventory.berry = 4;
+    player.inventory.meat = 2;
+    world.messages.length = 0;
+    world.wolves.push({
+      x: 1215, y: 335, health: 30, state: 'hunt', biteCooldown: 0, facing: -1, growlTimer: 1,
+    });
+    world.wolves.push({
+      x: 1180, y: 1200, health: 30, state: 'hunt', biteCooldown: 0, facing: 1, growlTimer: 1,
+    });
+    return { world, player, screen: SCREEN_PLAY };
+  }
   if (name === 'rain') {
     simulate(world, player, GATHER_SECONDS, null);
+    world.messages.length = 0;
     // A storm rolls in at midday: torch lit, a trap set, pockets full.
     forceRain(world.weather, 30);
     player.inventory.wood = Math.max(player.inventory.wood, 6);
@@ -147,10 +185,12 @@ export function stageShot(name, seed) {
       trap.y = player.y + 46;
       trap.armed = 5;
     }
+    world.messages.length = 0;
     return { world, player, screen: SCREEN_PLAY };
   }
   if (name === 'night') {
     simulate(world, player, NIGHT_SECONDS, null);
+    world.messages.length = 0;
     world.timeOfDay = 0.78;
     if (world.campfires.length === 0) {
       player.inventory.wood = Math.max(player.inventory.wood, 5);
@@ -191,10 +231,12 @@ export function stageShot(name, seed) {
     player.inventory.stone = 6;
     player.inventory.berry = 7;
     player.inventory.meat = 0;
+    world.messages.length = 0;
     return { world, player, screen: SCREEN_PLAY };
   }
   if (name === 'camp') {
     simulate(world, player, SHELTER_SECONDS, null);
+    world.messages.length = 0;
     player.inventory.wood = 16;
     player.inventory.stone = 10;
     if (world.campfires.length === 0) tryBuild(player, world, 'campfire', null);
@@ -234,6 +276,7 @@ export function stageShot(name, seed) {
     }
     player.health = 92;
     player.hunger = 76;
+    world.messages.length = 0;
     return { world, player, screen: SCREEN_PLAY };
   }
   // start (default): a fresh dawn under the title screen.
@@ -243,5 +286,5 @@ export function stageShot(name, seed) {
 
 /** True when the named shot exists. */
 export function isKnownShot(name) {
-  return name === 'start' || name === 'rain' || name === 'night' || name === 'camp';
+  return name === 'start' || name === 'rain' || name === 'night' || name === 'camp' || name === 'fight';
 }

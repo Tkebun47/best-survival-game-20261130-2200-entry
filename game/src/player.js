@@ -53,6 +53,7 @@ export function createPlayer(x, y) {
     campfiresBuilt: 0,
     sheltersBuilt: 0,
     trapsBuilt: 0,
+    cooked: 0,
     gathered: 0,
     wolvesBeaten: 0,
     bearsBeaten: 0,
@@ -89,6 +90,15 @@ export function movePlayer(player, world, input, dt) {
       const rdy = y - rock.y;
       if (rdx * rdx + rdy * rdy < 24 * 24) return true;
     }
+    // The pines stand thick, and the pond is water, not a path.
+    for (const pine of world.pines) {
+      const pdx = x - pine.x;
+      const pdy = y - pine.y;
+      if (pdx * pdx + pdy * pdy < 22 * 22) return true;
+    }
+    const pondDx = (x - world.pond.x) / world.pond.rx;
+    const pondDy = (y - world.pond.y) / world.pond.ry;
+    if (pondDx * pondDx + pondDy * pondDy < 0.9) return true;
     return false;
   };
   if (!blocked(nextX, player.y)) player.x = nextX;

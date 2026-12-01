@@ -13,11 +13,14 @@ Play it here: https://make.fun/r/85mwn9zn
 You wash up on **Pulau Senja**, an island that is kind by day and hungry by night. Survive **three nights** and you win; let your health reach zero and the island keeps you.
 
 - **A world with day and night:** the sun arcs across the sky, dusk falls, and night is truly dark — stars, a moon, fireflies, and only your campfire's glow to see by
+- **A second biome to find:** a still pond ringed with reeds and lily pads, and dark pine stands in the north — the island is more than one field of grass
 - **Weather:** rain storms roll in with lightning and thunder — fires burn dimmer, wolves slow down
 - **Health and hunger readouts** in the HUD, plus a day counter and a sun/moon dial, and a minimap showing camp, traps, and every red dot hunting you
+- **Danger arrows:** a wolf or bear outside the viewport gets a pulsing red arrow at the screen edge, pointing at it with its distance — you see the threat before it arrives
 - **Gather:** chop trees for wood, mine rocks for stone, pick berries from bushes (E, or click)
 - **Build:** a campfire (5 wood + 3 stone) that keeps wolves away and heals you, and a shelter (8 wood + 4 stone) you can sleep in to skip the night (R)
 - **Craft:** a torch (2 wood + 1 stone) that lights the dark around you, and spike traps (3 wood + 2 stone) that snap shut on whatever steps on them
+- **Cook:** roast raw meat at a campfire (C) for +45 hunger instead of the +30 raw meat gives — a kill is worth more when you stay by the fire
 - **Threats on screen:** wolves spawn at dusk and hunt you — fight them off with your axe (Space, or click) and eat the meat they drop; from the second night a bear lumbers out of the dark, ignores firelight, hits harder, and is worth three meat
 - **Choices that cost:** every plank is a night's safety or a shelter wall; every berry is food now or hunger later
 - **Synthesized sound effects** (WebAudio, no audio files) — M to mute
@@ -34,6 +37,7 @@ You wash up on **Pulau Senja**, an island that is kind by day and hungry by nigh
 | Build shelter | 2 (8 wood + 4 stone) |
 | Craft torch | 3 (2 wood + 1 stone) |
 | Place spike trap | 4 (3 wood + 2 stone) |
+| Cook meat at a campfire | C (raw meat, +45 hunger) |
 | Eat | Q |
 | Sleep in shelter (night only) | R |
 | Mute | M |

@@ -4,6 +4,7 @@
 // night|shelter stages one fixed scene for screenshots.
 import { VIEW_HEIGHT, VIEW_WIDTH, WORLD_HEIGHT, WORLD_WIDTH } from './config.js';
 import { createSoundBank } from './audio.js';
+import { tryCookMeat } from './cooking.js';
 import { stepTraps, tryCraftTorch, tryPlaceTrap } from './crafting.js';
 import { createInput } from './input.js';
 import { createPlayer, movePlayer, stepPlayer, tryAttack, tryBuild, tryEat, tryGather, trySleep } from './player.js';
@@ -95,6 +96,7 @@ function frame(now) {
       if (auto.buildShelter) tryBuild(player, world, 'shelter', sounds);
       if (auto.craftTorch) tryCraftTorch(player, world, sounds);
       if (auto.placeTrap) tryPlaceTrap(player, world, sounds);
+      if (auto.cook) tryCookMeat(player, world, sounds);
       if (auto.eat) tryEat(player, world, sounds);
       if (auto.sleep) trySleep(player, world, sounds);
       movePlayer(player, world, auto, dt);
@@ -105,6 +107,7 @@ function frame(now) {
       if (actions.buildShelter) tryBuild(player, world, 'shelter', sounds);
       if (actions.craftTorch) tryCraftTorch(player, world, sounds);
       if (actions.placeTrap) tryPlaceTrap(player, world, sounds);
+      if (actions.cook) tryCookMeat(player, world, sounds);
       if (actions.eat) tryEat(player, world, sounds);
       if (actions.sleep) trySleep(player, world, sounds);
       // Mouse: click a nearby resource to gather it, a wolf to attack it.

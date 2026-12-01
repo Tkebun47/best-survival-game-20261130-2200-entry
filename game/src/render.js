@@ -16,8 +16,10 @@ import {
   WORLD_HEIGHT,
   WORLD_WIDTH,
 } from './config.js';
-import { darknessLevel, isDaytime } from './world.js';
+import { darknessLevel, isDaytime, nearestCampfire } from './world.js';
 import { firelightFactor, isRaining } from './weather.js';
+import { drawDangerArrows } from './danger.js';
+import { canCook } from './cooking.js';
 
 export const SCREEN_TITLE = 'title';
 export const SCREEN_PLAY = 'play';
@@ -161,6 +163,75 @@ function drawBush(ctx, bush) {
       ctx.fill();
     }
   }
+}
+
+/** The pond: still blue water with a shimmer that moves with the time. */
+function drawPond(ctx, pond, time) {
+  const gradient = ctx.createRadialGradient(pond.x, pond.y, 10, pond.x, pond.y, pond.rx);
+  gradient.addColorStop(0, '#4f8fa8');
+  gradient.addColorStop(0.7, '#35708a');
+  gradient.addColorStop(1, '#2a5d75');
+  ctx.fillStyle = gradient;
+  ctx.beginPath();
+  ctx.ellipse(pond.x, pond.y, pond.rx, pond.ry, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(217,196,138,0.85)';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.ellipse(pond.x, pond.y, pond.rx, pond.ry, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  // Sun glints drifting across the water.
+  ctx.fillStyle = 'rgba(255,255,255,0.35)';
+  for (let i = 0; i < 7; i += 1) {
+    const gx = pond.x - pond.rx * 0.6 + ((i * 53 + time * 12) % (pond.rx * 1.2));
+    const gy = pond.y - pond.ry * 0.5 + ((i * 37) % (pond.ry * 0.9));
+    ctx.beginPath();
+    ctx.ellipse(gx, gy, 12, 2.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Lily pads and reeds at the rim.
+  ctx.fillStyle = '#3f7a3a';
+  for (const [ox, oy] of [[-120, -40], [90, 60], [40, -70], [-50, 70]]) {
+    ctx.beginPath();
+    ctx.ellipse(pond.x + ox, pond.y + oy, 14, 6, 0.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.strokeStyle = '#5d8a44';
+  ctx.lineWidth = 3;
+  for (const [ox, oy] of [[-pond.rx + 8, -20], [pond.rx - 14, 30], [-pond.rx + 30, 50]]) {
+    ctx.beginPath();
+    ctx.moveTo(pond.x + ox, pond.y + oy);
+    ctx.lineTo(pond.x + ox + 4, pond.y + oy - 26);
+    ctx.moveTo(pond.x + ox + 8, pond.y + oy);
+    ctx.lineTo(pond.x + ox + 12, pond.y + oy - 22);
+    ctx.stroke();
+  }
+}
+
+/** A pine: tall, dark, and nothing like the round broadleaf trees. */
+function drawPine(ctx, pine, time) {
+  const sway = Math.sin(time * 0.7 + pine.sway) * 1.5;
+  const s = pine.size;
+  ctx.fillStyle = '#4a3220';
+  ctx.fillRect(pine.x - 5 * s, pine.y - 4, 10 * s, 14);
+  ctx.fillStyle = '#1f4d2a';
+  for (let layer = 0; layer < 3; layer += 1) {
+    const width = (44 - layer * 12) * s;
+    const top = pine.y - 18 - layer * 26 * s;
+    ctx.beginPath();
+    ctx.moveTo(pine.x + sway * (layer + 1) * 0.3 - width / 2, top + 32 * s);
+    ctx.lineTo(pine.x + sway * (layer + 1) * 0.3, top);
+    ctx.lineTo(pine.x + sway * (layer + 1) * 0.3 + width / 2, top + 32 * s);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.fillStyle = 'rgba(255,255,255,0.08)';
+  ctx.beginPath();
+  ctx.moveTo(pine.x + sway * 0.3 - 16 * s, pine.y - 40 * s);
+  ctx.lineTo(pine.x + sway * 0.3, pine.y - 72 * s);
+  ctx.lineTo(pine.x + sway * 0.3 - 5 * s, pine.y - 36 * s);
+  ctx.closePath();
+  ctx.fill();
 }
 
 function drawShelter(ctx, shelter) {
@@ -736,7 +807,7 @@ function drawHud(ctx, world, player, viewWidth) {
   const affordShelter = player.inventory.wood >= SHELTER_COST.wood && player.inventory.stone >= SHELTER_COST.stone;
   const affordTorch = !player.torch && player.inventory.wood >= TORCH_COST.wood && player.inventory.stone >= TORCH_COST.stone;
   const affordTrap = player.inventory.wood >= TRAP_COST.wood && player.inventory.stone >= TRAP_COST.stone;
-  const buildText = `[1] Api ${CAMPFIRE_COST.wood}k+${CAMPFIRE_COST.stone}b  [2] Shelter ${SHELTER_COST.wood}k+${SHELTER_COST.stone}b  [3] Obor ${TORCH_COST.wood}k+${TORCH_COST.stone}b  [4] Perangkap ${TRAP_COST.wood}k+${TRAP_COST.stone}b  [Q] Makan  [E] Kumpul  [Spasi] Serang`;
+  const buildText = `[1] Api ${CAMPFIRE_COST.wood}k+${CAMPFIRE_COST.stone}b  [2] Shelter ${SHELTER_COST.wood}k+${SHELTER_COST.stone}b  [3] Obor ${TORCH_COST.wood}k+${TORCH_COST.stone}b  [4] Perangkap ${TRAP_COST.wood}k+${TRAP_COST.stone}b  [C] Masak  [Q] Makan  [E] Kumpul  [Spasi] Serang`;
   ctx.font = 'bold 14px system-ui, sans-serif';
   const buildWidth = ctx.measureText(buildText).width + 28;
   ctx.fillStyle = 'rgba(10,16,12,0.66)';
@@ -751,6 +822,7 @@ function drawHud(ctx, world, player, viewWidth) {
     [affordShelter, 'Shelter siap dibangun'],
     [affordTorch, 'Obor siap dibuat'],
     [affordTrap, 'Perangkap siap dipasang'],
+    [canCook(player, world), 'Daging bisa dimasak di api (C)'],
   ].filter(([ready]) => ready);
   ctx.fillStyle = '#8fe388';
   ctx.font = '12px system-ui, sans-serif';
@@ -809,6 +881,7 @@ function drawTitleScreen(ctx, world, player, time) {
     '2 — bangun Shelter (8 kayu + 4 batu)',
     '3 — buat Obor (2 kayu + 1 batu, cahaya ikut kemana-mana)',
     '4 — pasang Perangkap Duri (3 kayu + 2 batu)',
+    'C — masak daging di api unggun (+45 lapar, daging mentah cuma +30)',
     'Q — makan      R — tidur di shelter (malam)      M — bisu',
   ];
   ctx.font = '16px system-ui, sans-serif';
@@ -841,6 +914,7 @@ function drawEndScreen(ctx, world, player, won) {
     `Sumber daya dikumpulkan: ${player.gathered}`,
     `Api unggun dibangun: ${player.campfiresBuilt}    Shelter: ${player.sheltersBuilt}    Perangkap: ${player.trapsBuilt}`,
     `Serigala dikalahkan: ${player.wolvesBeaten}    Beruang dikalahkan: ${player.bearsBeaten}`,
+    `Daging dimasak di api unggun: ${player.cooked}`,
   ];
   ctx.font = '17px system-ui, sans-serif';
   stats.forEach((line, i) => {
@@ -865,6 +939,8 @@ export function drawGame(ctx, world, player, screen, time) {
   ctx.save();
   ctx.translate(-camera.x, -camera.y);
   const drawables = [];
+  drawables.push({ y: world.pond.y, draw: () => drawPond(ctx, world.pond, time) });
+  for (const pine of world.pines) drawables.push({ y: pine.y, draw: () => drawPine(ctx, pine, time) });
   for (const tree of world.trees) drawables.push({ y: tree.y, draw: () => drawTree(ctx, tree, time) });
   for (const rock of world.rocks) drawables.push({ y: rock.y, draw: () => drawRock(ctx, rock) });
   for (const bush of world.bushes) drawables.push({ y: bush.y, draw: () => drawBush(ctx, bush) });
@@ -897,6 +973,8 @@ export function drawGame(ctx, world, player, screen, time) {
     drawHud(ctx, world, player, viewWidth);
     drawMinimap(ctx, world, player, viewWidth, viewHeight);
   }
+  // Arrows last, so they sit on top of the HUD panels, never behind them.
+  if (screen === SCREEN_PLAY) drawDangerArrows(ctx, world, player, time);
   if (screen === SCREEN_TITLE) drawTitleScreen(ctx, world, player, time);
   if (screen === SCREEN_OVER) drawEndScreen(ctx, world, player, false);
   if (screen === SCREEN_WIN) drawEndScreen(ctx, world, player, true);

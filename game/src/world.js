@@ -16,6 +16,11 @@ import {
   GRASS_TUFT_COUNT,
   MAX_HEALTH,
   MAX_HUNGER,
+  PINE_COUNT,
+  POND_RX,
+  POND_RY,
+  POND_X,
+  POND_Y,
   ROCK_COUNT,
   STARVE_DAMAGE_PER_SECOND,
   TREE_COUNT,
@@ -51,6 +56,8 @@ export function createWorld(seed) {
     trees: [],
     rocks: [],
     bushes: [],
+    pines: [],
+    pond: { x: POND_X, y: POND_Y, rx: POND_RX, ry: POND_RY },
     grass: [],
     flowers: [],
     campfires: [],
@@ -76,6 +83,26 @@ export function createWorld(seed) {
       if (dx * dx + dy * dy < minDistance * minDistance) return false;
     }
     return true;
+  }
+  // The pond and the pine stands go in first, so no tree or rock spawns
+  // inside the water or inside a pine's shadow.
+  for (let i = 0; i < 8; i += 1) {
+    const angle = (i / 8) * Math.PI * 2;
+    placed.push({ x: POND_X + Math.cos(angle) * POND_RX * 0.7, y: POND_Y + Math.sin(angle) * POND_RY * 0.7 });
+  }
+  const pineSpots = [];
+  for (let i = 0; i < PINE_COUNT; i += 1) {
+    const cluster = i % 2 === 0 ? { x0: 240, x1: 560, y0: 110, y1: 300 } : { x0: 1150, x1: 1620, y0: 110, y1: 270 };
+    pineSpots.push({
+      x: rng.range(cluster.x0, cluster.x1),
+      y: rng.range(cluster.y0, cluster.y1),
+      size: rng.range(0.9, 1.35),
+      sway: rng.range(0, Math.PI * 2),
+    });
+  }
+  for (const pine of pineSpots) {
+    world.pines.push(pine);
+    placed.push({ x: pine.x, y: pine.y });
   }
   function scatter(count, minDistance) {
     const points = [];

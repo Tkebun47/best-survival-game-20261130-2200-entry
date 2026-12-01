@@ -14,6 +14,7 @@ export function createInput(canvas) {
     buildShelterPressed: false,
     craftTorchPressed: false,
     placeTrapPressed: false,
+    cookPressed: false,
     eatPressed: false,
     sleepPressed: false,
     confirmPressed: false,
@@ -45,6 +46,7 @@ export function createInput(canvas) {
     if (event.code === 'Digit2') input.buildShelterPressed = true;
     if (event.code === 'Digit3') input.craftTorchPressed = true;
     if (event.code === 'Digit4') input.placeTrapPressed = true;
+    if (event.code === 'KeyC') input.cookPressed = true;
     if (event.code === 'KeyQ') input.eatPressed = true;
     if (event.code === 'KeyR') input.sleepPressed = true;
     if (event.code === 'KeyM') input.mutePressed = true;
@@ -82,6 +84,7 @@ export function createInput(canvas) {
       buildShelter: input.buildShelterPressed,
       craftTorch: input.craftTorchPressed,
       placeTrap: input.placeTrapPressed,
+      cook: input.cookPressed,
       eat: input.eatPressed,
       sleep: input.sleepPressed,
       confirm: input.confirmPressed,
@@ -93,6 +96,7 @@ export function createInput(canvas) {
     input.buildShelterPressed = false;
     input.craftTorchPressed = false;
     input.placeTrapPressed = false;
+    input.cookPressed = false;
     input.eatPressed = false;
     input.sleepPressed = false;
     input.confirmPressed = false;

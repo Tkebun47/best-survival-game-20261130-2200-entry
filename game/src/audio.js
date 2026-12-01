@@ -94,6 +94,11 @@ export function createSoundBank() {
       tone(300, 0.07, 'sine', 0.2, 420);
       setTimeout(() => tone(360, 0.07, 'sine', 0.18, 480), 90);
     },
+    cook() {
+      noiseBurst(0.35, 0.22, 1200);
+      tone(240, 0.3, 'triangle', 0.14, 520);
+      setTimeout(() => tone(330, 0.2, 'triangle', 0.12, 440), 180);
+    },
     denied() {
       tone(160, 0.12, 'square', 0.1, 120);
     },
