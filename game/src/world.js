@@ -1,12 +1,17 @@
 // Pulau Senja — the island itself: terrain dressing, resource nodes, the
 // day-night clock, wolves, campfires, shelters, and the per-tick simulation.
 import {
+  BEAR_BITE_COOLDOWN,
+  BEAR_BITE_DAMAGE,
+  BEAR_HEALTH,
+  BEAR_SPEED,
   BUSH_COUNT,
   CAMPFIRE_HEAL_PER_SECOND,
   CAMPFIRE_WARM_RADIUS,
   DAYLIGHT_FRACTION,
   DAYS_TO_WIN,
   DAY_LENGTH_SECONDS,
+  FIREFLY_COUNT,
   FLOWER_COUNT,
   GRASS_TUFT_COUNT,
   MAX_HEALTH,
@@ -23,6 +28,7 @@ import {
   WORLD_WIDTH,
 } from './config.js';
 import { createSeededRandom } from './random.js';
+import { createWeather, wolfSpeedFactor } from './weather.js';
 
 export const KIND_TREE = 'tree';
 export const KIND_ROCK = 'rock';
@@ -50,6 +56,10 @@ export function createWorld(seed) {
     campfires: [],
     shelters: [],
     wolves: [],
+    bears: [],
+    traps: [],
+    fireflies: [],
+    weather: createWeather(),
     particles: [],
     floaters: [],
     messages: [],
@@ -173,6 +183,32 @@ export function nearestWolf(world, x, y, maxDistance) {
   return best;
 }
 
+/** The nearest bear to (x, y) inside maxDistance, or null. */
+export function nearestBear(world, x, y, maxDistance) {
+  let best = null;
+  let bestDistance = maxDistance;
+  for (const bear of world.bears) {
+    if (bear.health <= 0) continue;
+    const distance = Math.hypot(bear.x - x, bear.y - y);
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = bear;
+    }
+  }
+  return best;
+}
+
+/** The nearest creature of any kind to (x, y): a wolf or a bear. */
+export function nearestCreature(world, x, y, maxDistance) {
+  const wolf = nearestWolf(world, x, y, maxDistance);
+  const bear = nearestBear(world, x, y, maxDistance);
+  if (!wolf) return bear;
+  if (!bear) return wolf;
+  const wolfDistance = Math.hypot(wolf.x - x, wolf.y - y);
+  const bearDistance = Math.hypot(bear.x - x, bear.y - y);
+  return wolfDistance <= bearDistance ? wolf : bear;
+}
+
 export function nearestCampfire(world, x, y, maxDistance) {
   let best = null;
   let bestDistance = maxDistance;
@@ -220,6 +256,28 @@ function spawnNightWolves(world, player) {
   addMessage(world, `Malam tiba — ${count} serigala mengendus baumu!`);
 }
 
+/**
+ * From the second night on, a bear lumbers out of the dark. It ignores
+ * campfire light — the player needs a trap, a torch, or an axe for it.
+ */
+function spawnNightBears(world, player) {
+  if (world.day < 2) return;
+  const rng = createSeededRandom(world.seed * 47 + world.day * 13 + 5);
+  const angle = rng.range(0, Math.PI * 2);
+  const distance = rng.range(560, 720);
+  world.bears.push({
+    isBear: true,
+    x: Math.min(Math.max(player.x + Math.cos(angle) * distance, 60), WORLD_WIDTH - 60),
+    y: Math.min(Math.max(player.y + Math.sin(angle) * distance, 60), WORLD_HEIGHT - 60),
+    health: BEAR_HEALTH,
+    state: WOLF_STATE_HUNT,
+    biteCooldown: 0,
+    facing: 1,
+    growlTimer: rng.range(0, 2),
+  });
+  addMessage(world, 'Sesuatu yang besar bergerak di kegelapan — seekor beruang!');
+}
+
 /** One simulation tick: clock, hunger, wolves, fire warmth, particles. */
 export function stepWorld(world, player, dt, sounds) {
   if (world.over || world.won) return;
@@ -233,6 +291,8 @@ export function stepWorld(world, player, dt, sounds) {
     world.wolvesSpawnedTonight = 0;
     world.nightAnnounced = false;
     world.wolves.length = 0;
+    world.bears.length = 0;
+    world.fireflies.length = 0;
     if (world.day > DAYS_TO_WIN) {
       world.won = true;
       addMessage(world, 'Kamu bertahan tiga malam di Pulau Senja!');
@@ -243,6 +303,7 @@ export function stepWorld(world, player, dt, sounds) {
   }
   if (wasDay && !isDaytime(world)) {
     spawnNightWolves(world, player);
+    spawnNightBears(world, player);
     if (sounds) sounds.nightfall();
   }
 
@@ -258,7 +319,9 @@ export function stepWorld(world, player, dt, sounds) {
     player.health = Math.min(MAX_HEALTH, player.health + CAMPFIRE_HEAL_PER_SECOND * dt);
   }
 
-  // Wolves hunt, circle a campfire's light, and bite when close.
+  // Wolves hunt, circle a campfire's light, and bite when close. Rain
+  // slows them a little.
+  const wolfSpeed = WOLF_SPEED * wolfSpeedFactor(world.weather);
   for (const wolf of world.wolves) {
     if (wolf.health <= 0) continue;
     wolf.biteCooldown = Math.max(0, wolf.biteCooldown - dt);
@@ -273,8 +336,8 @@ export function stepWorld(world, player, dt, sounds) {
     const nearFire = nearestCampfire(world, wolf.x, wolf.y, WOLF_KEEP_AWAY_RADIUS);
     wolf.state = nearFire ? WOLF_STATE_CIRCLE : WOLF_STATE_HUNT;
     if (wolf.state === WOLF_STATE_HUNT) {
-      wolf.x += (dx / distance) * WOLF_SPEED * dt;
-      wolf.y += (dy / distance) * WOLF_SPEED * dt;
+      wolf.x += (dx / distance) * wolfSpeed * dt;
+      wolf.y += (dy / distance) * wolfSpeed * dt;
       wolf.facing = dx >= 0 ? 1 : -1;
       if (distance < 34 && wolf.biteCooldown <= 0) {
         wolf.biteCooldown = WOLF_BITE_COOLDOWN;
@@ -291,14 +354,59 @@ export function stepWorld(world, player, dt, sounds) {
       const fireDistance = Math.hypot(fireDx, fireDy) || 1;
       const tangentX = -fireDy / fireDistance;
       const tangentY = fireDx / fireDistance;
-      wolf.x += tangentX * WOLF_SPEED * 0.45 * dt + (fireDx / fireDistance) * (WOLF_KEEP_AWAY_RADIUS - fireDistance) * dt * 0.8;
-      wolf.y += tangentY * WOLF_SPEED * 0.45 * dt + (fireDy / fireDistance) * (WOLF_KEEP_AWAY_RADIUS - fireDistance) * dt * 0.8;
+      wolf.x += tangentX * wolfSpeed * 0.45 * dt + (fireDx / fireDistance) * (WOLF_KEEP_AWAY_RADIUS - fireDistance) * dt * 0.8;
+      wolf.y += tangentY * wolfSpeed * 0.45 * dt + (fireDy / fireDistance) * (WOLF_KEEP_AWAY_RADIUS - fireDistance) * dt * 0.8;
       wolf.facing = player.x >= wolf.x ? 1 : -1;
     }
     wolf.x = Math.min(Math.max(wolf.x, 30), WORLD_WIDTH - 30);
     wolf.y = Math.min(Math.max(wolf.y, 30), WORLD_HEIGHT - 30);
   }
   world.wolves = world.wolves.filter((wolf) => wolf.health > 0);
+
+  // Bears hunt straight through the firelight: slow, heavy, and worth
+  // three meat when beaten.
+  for (const bear of world.bears) {
+    if (bear.health <= 0) continue;
+    bear.biteCooldown = Math.max(0, bear.biteCooldown - dt);
+    const dx = player.x - bear.x;
+    const dy = player.y - bear.y;
+    const distance = Math.hypot(dx, dy) || 1;
+    bear.x += (dx / distance) * BEAR_SPEED * dt;
+    bear.y += (dy / distance) * BEAR_SPEED * dt;
+    bear.facing = dx >= 0 ? 1 : -1;
+    if (distance < 46 && bear.biteCooldown <= 0) {
+      bear.biteCooldown = BEAR_BITE_COOLDOWN;
+      player.health = Math.max(0, player.health - BEAR_BITE_DAMAGE);
+      player.hurtFlash = 0.25;
+      addParticles(world, player.x, player.y - 10, 10, '#d94f3d', 50, -30);
+      addFloater(world, player.x, player.y - 34, `-${BEAR_BITE_DAMAGE} HP`, '#ff6b5e');
+      if (sounds) sounds.hurt();
+    }
+    bear.x = Math.min(Math.max(bear.x, 40), WORLD_WIDTH - 40);
+    bear.y = Math.min(Math.max(bear.y, 40), WORLD_HEIGHT - 40);
+  }
+  world.bears = world.bears.filter((bear) => bear.health > 0);
+
+  // Fireflies drift out of the bushes once night is deep.
+  if (!isDaytime(world) && darknessLevel(world) > 0.5 && world.fireflies.length < FIREFLY_COUNT) {
+    for (let i = 0; i < 2; i += 1) {
+      const bush = world.bushes[Math.floor(Math.random() * world.bushes.length)];
+      if (!bush) break;
+      world.fireflies.push({
+        x: bush.x + (Math.random() - 0.5) * 90,
+        y: bush.y + (Math.random() - 0.5) * 60,
+        phase: Math.random() * Math.PI * 2,
+        life: 6 + Math.random() * 6,
+      });
+    }
+  }
+  for (const fly of world.fireflies) {
+    fly.phase += dt * 1.4;
+    fly.x += Math.sin(fly.phase * 0.7) * 8 * dt;
+    fly.y += Math.cos(fly.phase * 0.5) * 6 * dt;
+    fly.life -= dt;
+  }
+  world.fireflies = world.fireflies.filter((fly) => fly.life > 0 && !isDaytime(world));
 
   // Particles and floaters fade out.
   for (const particle of world.particles) {

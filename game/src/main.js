@@ -4,10 +4,12 @@
 // night|shelter stages one fixed scene for screenshots.
 import { VIEW_HEIGHT, VIEW_WIDTH, WORLD_HEIGHT, WORLD_WIDTH } from './config.js';
 import { createSoundBank } from './audio.js';
+import { stepTraps, tryCraftTorch, tryPlaceTrap } from './crafting.js';
 import { createInput } from './input.js';
 import { createPlayer, movePlayer, stepPlayer, tryAttack, tryBuild, tryEat, tryGather, trySleep } from './player.js';
 import { SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE, SCREEN_WIN, drawGame } from './render.js';
 import { autopilotInput, isKnownShot, stageShot } from './shots.js';
+import { stepWeather } from './weather.js';
 import { createWorld, isDaytime, nearestWolf, stepWorld } from './world.js';
 
 const canvas = document.getElementById('game');
@@ -91,6 +93,8 @@ function frame(now) {
       if (auto.attack) tryAttack(player, world, sounds);
       if (auto.buildCampfire) tryBuild(player, world, 'campfire', sounds);
       if (auto.buildShelter) tryBuild(player, world, 'shelter', sounds);
+      if (auto.craftTorch) tryCraftTorch(player, world, sounds);
+      if (auto.placeTrap) tryPlaceTrap(player, world, sounds);
       if (auto.eat) tryEat(player, world, sounds);
       if (auto.sleep) trySleep(player, world, sounds);
       movePlayer(player, world, auto, dt);
@@ -99,6 +103,8 @@ function frame(now) {
       if (actions.attack) tryAttack(player, world, sounds);
       if (actions.buildCampfire) tryBuild(player, world, 'campfire', sounds);
       if (actions.buildShelter) tryBuild(player, world, 'shelter', sounds);
+      if (actions.craftTorch) tryCraftTorch(player, world, sounds);
+      if (actions.placeTrap) tryPlaceTrap(player, world, sounds);
       if (actions.eat) tryEat(player, world, sounds);
       if (actions.sleep) trySleep(player, world, sounds);
       // Mouse: click a nearby resource to gather it, a wolf to attack it.
@@ -120,6 +126,8 @@ function frame(now) {
     }
     stepPlayer(player, dt);
     stepWorld(world, player, dt, sounds);
+    stepWeather(world.weather, world, dt, sounds);
+    stepTraps(world, player, dt, sounds);
     if (world.over) screen = SCREEN_OVER;
     if (world.won) screen = SCREEN_WIN;
     if (Math.floor(timeSeconds * 2) !== Math.floor((timeSeconds - dt) * 2)) statusLine.textContent = describeState();

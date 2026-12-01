@@ -101,6 +101,19 @@ export function createSoundBank() {
       tone(98, 0.6, 'sine', 0.16, 65);
       setTimeout(() => tone(147, 0.6, 'sine', 0.12, 98), 250);
     },
+    thunder() {
+      noiseBurst(0.7, 0.4, 320);
+      tone(55, 0.8, 'sine', 0.25, 38);
+      setTimeout(() => noiseBurst(0.5, 0.25, 200), 150);
+    },
+    trap() {
+      noiseBurst(0.08, 0.4, 3000);
+      tone(190, 0.12, 'square', 0.16, 90);
+    },
+    torch() {
+      noiseBurst(0.25, 0.2, 1800);
+      tone(520, 0.15, 'triangle', 0.14, 780);
+    },
     sleep() {
       tone(523, 0.25, 'sine', 0.14, 392);
       setTimeout(() => tone(392, 0.3, 'sine', 0.14, 330), 220);

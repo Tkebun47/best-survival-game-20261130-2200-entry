@@ -6,6 +6,7 @@ import {
   ATTACK_SWING_SECONDS,
   AXE_DAMAGE,
   AXE_KNOCKBACK,
+  BEAR_MEAT_DROPS,
   BERRIES_PER_BUSH,
   BERRY_HUNGER,
   CAMPFIRE_COST,
@@ -30,9 +31,9 @@ import {
   addMessage,
   addParticles,
   nearestCampfire,
+  nearestCreature,
   nearestResource,
   nearestShelter,
-  nearestWolf,
 } from './world.js';
 
 export function createPlayer(x, y) {
@@ -48,10 +49,13 @@ export function createPlayer(x, y) {
     swingKind: null,
     hurtFlash: 0,
     inventory: { wood: 0, stone: 0, berry: 0, meat: 0 },
+    torch: false,
     campfiresBuilt: 0,
     sheltersBuilt: 0,
+    trapsBuilt: 0,
     gathered: 0,
     wolvesBeaten: 0,
+    bearsBeaten: 0,
   };
 }
 
@@ -129,32 +133,41 @@ export function tryGather(player, world, sounds) {
   return true;
 }
 
-/** Swing the axe at the nearest wolf in reach. Returns true on a hit. */
+/** Swing the axe at the nearest creature in reach: a wolf or a bear. */
 export function tryAttack(player, world, sounds) {
   if (player.swingTimer > 0) return false;
-  const wolf = nearestWolf(world, player.x, player.y, ATTACK_RANGE);
-  if (!wolf) return false;
+  const creature = nearestCreature(world, player.x, player.y, ATTACK_RANGE);
+  if (!creature) return false;
   player.swingTimer = ATTACK_SWING_SECONDS;
   player.swingKind = 'attack';
-  const dx = wolf.x - player.x;
-  const dy = wolf.y - player.y;
+  const dx = creature.x - player.x;
+  const dy = creature.y - player.y;
   const distance = Math.hypot(dx, dy) || 1;
-  const angleToWolf = Math.atan2(dy, dx);
+  const angleToCreature = Math.atan2(dy, dx);
   const facingAngle = player.facing >= 0 ? 0 : Math.PI;
-  let angleDifference = Math.abs(angleToWolf - facingAngle);
+  let angleDifference = Math.abs(angleToCreature - facingAngle);
   if (angleDifference > Math.PI) angleDifference = Math.PI * 2 - angleDifference;
   if (angleDifference > ATTACK_ARC) return false;
-  wolf.health -= AXE_DAMAGE;
-  wolf.x += (dx / distance) * AXE_KNOCKBACK * 0.12;
-  wolf.y += (dy / distance) * AXE_KNOCKBACK * 0.12;
-  addFloater(world, wolf.x, wolf.y - 26, `-${AXE_DAMAGE}`, '#ffd166');
-  addParticles(world, wolf.x, wolf.y - 8, 8, '#ffd166', 40, -30);
+  const isBear = !!creature.isBear;
+  creature.health -= AXE_DAMAGE;
+  const knockback = isBear ? AXE_KNOCKBACK * 0.05 : AXE_KNOCKBACK * 0.12;
+  creature.x += (dx / distance) * knockback;
+  creature.y += (dy / distance) * knockback;
+  addFloater(world, creature.x, creature.y - 26, `-${AXE_DAMAGE}`, '#ffd166');
+  addParticles(world, creature.x, creature.y - 8, 8, '#ffd166', 40, -30);
   if (sounds) sounds.hit();
-  if (wolf.health <= 0) {
-    player.wolvesBeaten += 1;
-    player.inventory.meat += 1;
-    addFloater(world, wolf.x, wolf.y - 44, '+1 Daging', '#d98a6a');
-    addMessage(world, 'Serigala itu kabur tertatih — dagingnya bisa dimakan.');
+  if (creature.health <= 0) {
+    if (isBear) {
+      player.bearsBeaten += 1;
+      player.inventory.meat += BEAR_MEAT_DROPS;
+      addFloater(world, creature.x, creature.y - 48, `+${BEAR_MEAT_DROPS} Daging`, '#d98a6a');
+      addMessage(world, 'Beruang itu tumbang — dagingnya banyak!');
+    } else {
+      player.wolvesBeaten += 1;
+      player.inventory.meat += 1;
+      addFloater(world, creature.x, creature.y - 44, '+1 Daging', '#d98a6a');
+      addMessage(world, 'Serigala itu kabur tertatih — dagingnya bisa dimakan.');
+    }
     if (sounds) sounds.wolfDown();
   }
   return true;
@@ -233,6 +246,8 @@ export function trySleep(player, world, sounds) {
   world.timeOfDay = 0.02;
   world.day += 1;
   world.wolves.length = 0;
+  world.bears.length = 0;
+  world.fireflies.length = 0;
   world.wolvesSpawnedTonight = 0;
   player.health = Math.min(MAX_HEALTH, player.health + 25);
   player.hunger = Math.max(0, player.hunger - 20);

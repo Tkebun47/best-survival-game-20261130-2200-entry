@@ -8,12 +8,16 @@ import {
   MAX_HEALTH,
   MAX_HUNGER,
   SHELTER_COST,
+  TORCH_COST,
+  TORCH_LIGHT_RADIUS,
+  TRAP_COST,
   VIEW_HEIGHT,
   VIEW_WIDTH,
   WORLD_HEIGHT,
   WORLD_WIDTH,
 } from './config.js';
 import { darknessLevel, isDaytime } from './world.js';
+import { firelightFactor, isRaining } from './weather.js';
 
 export const SCREEN_TITLE = 'title';
 export const SCREEN_PLAY = 'play';
@@ -183,7 +187,8 @@ function drawShelter(ctx, shelter) {
   ctx.fill();
 }
 
-function drawCampfire(ctx, fire, time, darkness) {
+function drawCampfire(ctx, fire, time, darkness, weather) {
+  const lightScale = firelightFactor(weather);
   ctx.fillStyle = '#7d838c';
   for (let i = 0; i < 7; i += 1) {
     const angle = (i / 7) * Math.PI * 2;
@@ -223,14 +228,87 @@ function drawCampfire(ctx, fire, time, darkness) {
   ctx.closePath();
   ctx.fill();
   if (darkness > 0.2) {
-    const halo = ctx.createRadialGradient(fire.x, fire.y - 8, 10, fire.x, fire.y - 8, CAMPFIRE_LIGHT_RADIUS);
+    const halo = ctx.createRadialGradient(fire.x, fire.y - 8, 10, fire.x, fire.y - 8, CAMPFIRE_LIGHT_RADIUS * lightScale);
     halo.addColorStop(0, `rgba(255,180,80,${0.30 * darkness})`);
     halo.addColorStop(1, 'rgba(255,180,80,0)');
     ctx.fillStyle = halo;
     ctx.beginPath();
-    ctx.arc(fire.x, fire.y - 8, CAMPFIRE_LIGHT_RADIUS, 0, Math.PI * 2);
+    ctx.arc(fire.x, fire.y - 8, CAMPFIRE_LIGHT_RADIUS * lightScale, 0, Math.PI * 2);
     ctx.fill();
   }
+}
+
+/** A spike trap: wooden jaws, half-buried, waiting to snap. */
+function drawTrap(ctx, trap) {
+  if (trap.sprung) return;
+  const ready = trap.armed >= 1.2;
+  ctx.strokeStyle = '#8a5a2e';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(trap.x - 16, trap.y + 6);
+  ctx.lineTo(trap.x, trap.y - 10);
+  ctx.lineTo(trap.x + 16, trap.y + 6);
+  ctx.closePath();
+  ctx.stroke();
+  ctx.fillStyle = ready ? '#c98f4e' : '#7a6a55';
+  for (const [ox, oy] of [[-12, -2], [0, -8], [12, -2]]) {
+    ctx.beginPath();
+    ctx.moveTo(trap.x + ox - 3, trap.y + oy + 6);
+    ctx.lineTo(trap.x + ox, trap.y + oy - 4);
+    ctx.lineTo(trap.x + ox + 3, trap.y + oy + 6);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.fillStyle = 'rgba(0,0,0,0.3)';
+  ctx.beginPath();
+  ctx.ellipse(trap.x, trap.y + 8, 18, 5, 0, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+/** The bear: twice a wolf, brown, humped, and unbothered by firelight. */
+function drawBear(ctx, bear, time, darkness) {
+  const bob = Math.sin(time * 6 + bear.x) * 1.5;
+  ctx.save();
+  ctx.translate(bear.x, bear.y + bob);
+  ctx.scale(bear.facing, 1);
+  // Body: big brown hump.
+  ctx.fillStyle = '#6b4a2f';
+  ctx.beginPath();
+  ctx.ellipse(0, -16, 36, 22, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#7d5a3a';
+  ctx.beginPath();
+  ctx.ellipse(-6, -32, 20, 14, -0.3, 0, Math.PI * 2);
+  ctx.fill();
+  // Head with round ears and a pale snout.
+  ctx.fillStyle = '#6b4a2f';
+  ctx.beginPath();
+  ctx.arc(30, -24, 15, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(22, -36, 6, 0, Math.PI * 2);
+  ctx.arc(34, -38, 6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#c9a87a';
+  ctx.beginPath();
+  ctx.ellipse(42, -20, 8, 6, 0, 0, Math.PI * 2);
+  ctx.fill();
+  const eyeColor = darkness > 0.4 ? '#ffb347' : '#1d2126';
+  ctx.fillStyle = eyeColor;
+  ctx.beginPath();
+  ctx.arc(33, -28, 2.6, 0, Math.PI * 2);
+  ctx.fill();
+  // Heavy legs, slow gait.
+  ctx.strokeStyle = '#5a3d26';
+  ctx.lineWidth = 7;
+  const legSwing = Math.sin(time * 6 + bear.x) * 4;
+  ctx.beginPath();
+  ctx.moveTo(-20, 0);
+  ctx.lineTo(-20 + legSwing, 16);
+  ctx.moveTo(18, 0);
+  ctx.lineTo(18 - legSwing, 16);
+  ctx.stroke();
+  ctx.restore();
 }
 
 function drawWolf(ctx, wolf, time, darkness) {
@@ -382,6 +460,135 @@ function drawNightOverlay(ctx, world, camera, darkness, viewWidth, viewHeight) {
   }
 }
 
+/** Fireflies: tiny green-gold lights drifting out of the bushes at night. */
+function drawFireflies(ctx, world, camera, time) {
+  for (const fly of world.fireflies) {
+    const pulse = 0.4 + 0.6 * Math.abs(Math.sin(time * 2 + fly.phase));
+    ctx.globalAlpha = pulse;
+    const glow = ctx.createRadialGradient(fly.x - camera.x, fly.y - camera.y, 1, fly.x - camera.x, fly.y - camera.y, 9);
+    glow.addColorStop(0, 'rgba(190,255,120,0.9)');
+    glow.addColorStop(1, 'rgba(190,255,120,0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(fly.x - camera.x, fly.y - camera.y, 9, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+/** The torch's portable light: a warm halo that follows the player. */
+function drawTorchGlow(ctx, player, camera, darkness) {
+  if (!player.torch) return;
+  const glow = ctx.createRadialGradient(player.x - camera.x, player.y - 16 - camera.y, 6, player.x - camera.x, player.y - 16 - camera.y, TORCH_LIGHT_RADIUS);
+  glow.addColorStop(0, `rgba(255,190,90,${0.28 + 0.12 * darkness})`);
+  glow.addColorStop(1, 'rgba(255,190,90,0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(player.x - camera.x, player.y - 16 - camera.y, TORCH_LIGHT_RADIUS, 0, Math.PI * 2);
+  ctx.fill();
+  // The torch itself, in the player's hand.
+  ctx.strokeStyle = '#7a5a34';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(player.x - camera.x + player.facing * 12, player.y - 22 - camera.y);
+  ctx.lineTo(player.x - camera.x + player.facing * 18, player.y - 34 - camera.y);
+  ctx.stroke();
+  ctx.fillStyle = '#ffb347';
+  ctx.beginPath();
+  ctx.arc(player.x - camera.x + player.facing * 18, player.y - 38 - camera.y, 5, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+/** Rain: slanting streaks, a darker sky, and the lightning flash. */
+function drawRain(ctx, world, viewWidth, viewHeight) {
+  if (!isRaining(world.weather)) return;
+  ctx.fillStyle = 'rgba(20,32,48,0.18)';
+  ctx.fillRect(0, 0, viewWidth, viewHeight);
+  ctx.strokeStyle = 'rgba(174,194,224,0.5)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  for (const drop of world.weather.drops) {
+    ctx.moveTo(drop.x, drop.y);
+    ctx.lineTo(drop.x - 6, drop.y + drop.length);
+  }
+  ctx.stroke();
+  if (world.weather.flash > 0) {
+    ctx.fillStyle = `rgba(220,230,255,${0.35 * world.weather.flash})`;
+    ctx.fillRect(0, 0, viewWidth, viewHeight);
+  }
+}
+
+/**
+ * Minimap, bottom right: the whole island at a glance — player, fires,
+ * shelter, traps, and every red dot hunting you. The danger, before it
+ * arrives on screen.
+ */
+function drawMinimap(ctx, world, player, viewWidth, viewHeight) {
+  const mapWidth = 168;
+  const mapHeight = 122;
+  const x = viewWidth - mapWidth - 16;
+  const y = viewHeight - mapHeight - 16;
+  ctx.fillStyle = 'rgba(10,16,12,0.66)';
+  ctx.beginPath();
+  ctx.roundRect(x - 6, y - 6, mapWidth + 12, mapHeight + 12, 8);
+  ctx.fill();
+  const scaleX = mapWidth / WORLD_WIDTH;
+  const scaleY = mapHeight / WORLD_HEIGHT;
+  const dot = (wx, wy) => [x + wx * scaleX, y + wy * scaleY];
+  ctx.fillStyle = 'rgba(126,168,92,0.5)';
+  ctx.fillRect(x, y, mapWidth, mapHeight);
+  ctx.strokeStyle = 'rgba(217,196,138,0.7)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(x + 3, y + 3, mapWidth - 6, mapHeight - 6);
+  for (const fire of world.campfires) {
+    const [px, py] = dot(fire.x, fire.y);
+    ctx.fillStyle = '#ffb347';
+    ctx.beginPath();
+    ctx.arc(px, py, 4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  for (const shelter of world.shelters) {
+    const [px, py] = dot(shelter.x, shelter.y);
+    ctx.fillStyle = '#8fe388';
+    ctx.fillRect(px - 3, py - 3, 6, 6);
+  }
+  for (const trap of world.traps) {
+    const [px, py] = dot(trap.x, trap.y);
+    ctx.fillStyle = '#ffd166';
+    ctx.beginPath();
+    ctx.arc(px, py, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  for (const wolf of world.wolves) {
+    const [px, py] = dot(wolf.x, wolf.y);
+    ctx.fillStyle = '#ff5a4e';
+    ctx.beginPath();
+    ctx.arc(px, py, 3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  for (const bear of world.bears) {
+    const [px, py] = dot(bear.x, bear.y);
+    ctx.fillStyle = '#c0392b';
+    ctx.beginPath();
+    ctx.arc(px, py, 5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const [playerX, playerY] = dot(player.x, player.y);
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(playerX, playerY, 4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#2e7d6b';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(playerX, playerY, 5.5, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = '#e8f0e4';
+  ctx.font = 'bold 11px system-ui, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText('PETA — merah: bahaya', x, y - 10);
+}
+
 function bar(ctx, x, y, width, height, fraction, fill, label, valueText) {
   ctx.fillStyle = 'rgba(10,14,12,0.72)';
   ctx.beginPath();
@@ -441,7 +648,7 @@ function drawHud(ctx, world, player, viewWidth) {
   const panel = { x: 16, y: 14, width: 300 };
   ctx.fillStyle = 'rgba(10,16,12,0.62)';
   ctx.beginPath();
-  ctx.roundRect(panel.x - 8, panel.y - 8, panel.width + 16, 118, 10);
+  ctx.roundRect(panel.x - 8, panel.y - 8, panel.width + 16, 136, 10);
   ctx.fill();
   bar(ctx, panel.x, panel.y, 300, 20, player.health / MAX_HEALTH, player.health < 30 ? '#e0483c' : '#58b368', 'HEALTH', `${Math.ceil(player.health)}`);
   bar(ctx, panel.x, panel.y + 30, 300, 20, player.hunger / MAX_HUNGER, player.hunger < 30 ? '#e08a2e' : '#e8a13c', 'HUNGER', `${Math.ceil(player.hunger)}`);
@@ -459,6 +666,9 @@ function drawHud(ctx, world, player, viewWidth) {
       ? 'Api unggun menyala — bangun shelter (2) untuk tidur'
       : 'Tidur di shelter (R) saat malam untuk lewati malam',
   panel.x, panel.y + 100);
+  ctx.font = 'bold 13px system-ui, sans-serif';
+  ctx.fillStyle = player.torch ? '#ffb347' : '#9aa2ad';
+  ctx.fillText(player.torch ? 'Obor menyala — malam lebih terang' : 'Obor belum dibuat (3): 2 kayu + 1 batu', panel.x, panel.y + 118);
 
   // Day / night dial, top centre.
   const dialX = viewWidth / 2;
@@ -485,7 +695,7 @@ function drawHud(ctx, world, player, viewWidth) {
   ctx.fill();
   ctx.font = '12px system-ui, sans-serif';
   ctx.fillStyle = '#cfe3d0';
-  ctx.fillText(isDaytime(world) ? 'SIANG' : 'MALAM', dialX, 78);
+  ctx.fillText(isRaining(world.weather) ? 'HUJAN' : (isDaytime(world) ? 'SIANG' : 'MALAM'), dialX, 78);
   ctx.textAlign = 'left';
 
   // Inventory, top right.
@@ -524,7 +734,9 @@ function drawHud(ctx, world, player, viewWidth) {
   // Build bar, bottom centre.
   const affordFire = player.inventory.wood >= CAMPFIRE_COST.wood && player.inventory.stone >= CAMPFIRE_COST.stone;
   const affordShelter = player.inventory.wood >= SHELTER_COST.wood && player.inventory.stone >= SHELTER_COST.stone;
-  const buildText = `[1] Api Unggun ${CAMPFIRE_COST.wood} kayu+${CAMPFIRE_COST.stone} batu    [2] Shelter ${SHELTER_COST.wood} kayu+${SHELTER_COST.stone} batu    [Q] Makan    [E] Kumpul    [Spasi] Serang`;
+  const affordTorch = !player.torch && player.inventory.wood >= TORCH_COST.wood && player.inventory.stone >= TORCH_COST.stone;
+  const affordTrap = player.inventory.wood >= TRAP_COST.wood && player.inventory.stone >= TRAP_COST.stone;
+  const buildText = `[1] Api ${CAMPFIRE_COST.wood}k+${CAMPFIRE_COST.stone}b  [2] Shelter ${SHELTER_COST.wood}k+${SHELTER_COST.stone}b  [3] Obor ${TORCH_COST.wood}k+${TORCH_COST.stone}b  [4] Perangkap ${TRAP_COST.wood}k+${TRAP_COST.stone}b  [Q] Makan  [E] Kumpul  [Spasi] Serang`;
   ctx.font = 'bold 14px system-ui, sans-serif';
   const buildWidth = ctx.measureText(buildText).width + 28;
   ctx.fillStyle = 'rgba(10,16,12,0.66)';
@@ -534,12 +746,15 @@ function drawHud(ctx, world, player, viewWidth) {
   ctx.fillStyle = '#ffffff';
   ctx.textAlign = 'center';
   ctx.fillText(buildText, viewWidth / 2, VIEW_HEIGHT - 24);
-  ctx.fillStyle = affordFire ? '#8fe388' : '#9aa2ad';
+  const craftStates = [
+    [affordFire, 'Api unggun siap dibangun'],
+    [affordShelter, 'Shelter siap dibangun'],
+    [affordTorch, 'Obor siap dibuat'],
+    [affordTrap, 'Perangkap siap dipasang'],
+  ].filter(([ready]) => ready);
+  ctx.fillStyle = '#8fe388';
   ctx.font = '12px system-ui, sans-serif';
-  ctx.fillText(affordFire ? 'Api unggun siap dibangun' : 'Api unggun belum cukup bahan', viewWidth / 2 - 190, VIEW_HEIGHT - 56);
-  ctx.fillStyle = affordShelter ? '#8fe388' : '#9aa2ad';
-  ctx.textAlign = 'right';
-  ctx.fillText(affordShelter ? 'Shelter siap dibangun' : 'Shelter belum cukup bahan', viewWidth / 2 + 190, VIEW_HEIGHT - 56);
+  ctx.fillText(craftStates.length > 0 ? craftStates.map(([, text]) => text).join('  •  ') : 'Kumpulkan kayu + batu untuk membangun', viewWidth / 2, VIEW_HEIGHT - 56);
   ctx.textAlign = 'left';
 
   // Event messages, bottom left.
@@ -584,25 +799,28 @@ function drawTitleScreen(ctx, world, player, time) {
   ctx.fillStyle = '#e8f0e4';
   ctx.fillText('Terdampar di pulau antah-berantah. Bertahanlah tiga malam.', VIEW_WIDTH / 2, 236);
   ctx.fillText('Kumpulkan kayu, batu, dan buah. Bangun api unggun dan shelter.', VIEW_WIDTH / 2, 266);
-  ctx.fillText('Saat malam tiba, serigala keluar berburu.', VIEW_WIDTH / 2, 296);
+  ctx.fillText('Saat malam tiba, serigala keluar berburu — dan dari malam kedua, beruang.', VIEW_WIDTH / 2, 296);
+  ctx.fillText('Hujan bisa turun kapan saja: api meredup, serigala melambat.', VIEW_WIDTH / 2, 324);
   const lines = [
     'WASD / Panah — bergerak',
     'E / Klik — kumpul kayu, batu, buah',
-    'Spasi / Klik serigala — serang dengan kapak',
+    'Spasi / Klik makhluk — serang dengan kapak',
     '1 — bangun Api Unggun (5 kayu + 3 batu)',
     '2 — bangun Shelter (8 kayu + 4 batu)',
+    '3 — buat Obor (2 kayu + 1 batu, cahaya ikut kemana-mana)',
+    '4 — pasang Perangkap Duri (3 kayu + 2 batu)',
     'Q — makan      R — tidur di shelter (malam)      M — bisu',
   ];
   ctx.font = '16px system-ui, sans-serif';
   lines.forEach((line, i) => {
     ctx.fillStyle = '#cfe3d0';
-    ctx.fillText(line, VIEW_WIDTH / 2, 360 + i * 28);
+    ctx.fillText(line, VIEW_WIDTH / 2, 372 + i * 26);
   });
   const pulse = 0.65 + Math.sin(time * 3) * 0.35;
   ctx.globalAlpha = pulse;
   ctx.font = 'bold 24px system-ui, sans-serif';
   ctx.fillStyle = '#ffffff';
-  ctx.fillText('KLIK ATAU TEKAN ENTER UNTUK MULAI', VIEW_WIDTH / 2, 580);
+  ctx.fillText('KLIK ATAU TEKAN ENTER UNTUK MULAI', VIEW_WIDTH / 2, 620);
   ctx.globalAlpha = 1;
   ctx.textAlign = 'left';
 }
@@ -621,8 +839,8 @@ function drawEndScreen(ctx, world, player, won) {
   const stats = [
     `Hari bertahan: ${world.day}`,
     `Sumber daya dikumpulkan: ${player.gathered}`,
-    `Api unggun dibangun: ${player.campfiresBuilt}    Shelter: ${player.sheltersBuilt}`,
-    `Serigala dikalahkan: ${player.wolvesBeaten}`,
+    `Api unggun dibangun: ${player.campfiresBuilt}    Shelter: ${player.sheltersBuilt}    Perangkap: ${player.trapsBuilt}`,
+    `Serigala dikalahkan: ${player.wolvesBeaten}    Beruang dikalahkan: ${player.bearsBeaten}`,
   ];
   ctx.font = '17px system-ui, sans-serif';
   stats.forEach((line, i) => {
@@ -651,8 +869,10 @@ export function drawGame(ctx, world, player, screen, time) {
   for (const rock of world.rocks) drawables.push({ y: rock.y, draw: () => drawRock(ctx, rock) });
   for (const bush of world.bushes) drawables.push({ y: bush.y, draw: () => drawBush(ctx, bush) });
   for (const shelter of world.shelters) drawables.push({ y: shelter.y, draw: () => drawShelter(ctx, shelter) });
-  for (const fire of world.campfires) drawables.push({ y: fire.y, draw: () => drawCampfire(ctx, fire, time, darkness) });
+  for (const trap of world.traps) drawables.push({ y: trap.y, draw: () => drawTrap(ctx, trap) });
+  for (const fire of world.campfires) drawables.push({ y: fire.y, draw: () => drawCampfire(ctx, fire, time, darkness, world.weather) });
   for (const wolf of world.wolves) drawables.push({ y: wolf.y, draw: () => drawWolf(ctx, wolf, time, darkness) });
+  for (const bear of world.bears) drawables.push({ y: bear.y, draw: () => drawBear(ctx, bear, time, darkness) });
   drawables.push({ y: player.y, draw: () => drawPlayer(ctx, player, time) });
   drawables.sort((a, b) => a.y - b.y);
   for (const item of drawables) item.draw();
@@ -669,9 +889,13 @@ export function drawGame(ctx, world, player, screen, time) {
   ctx.restore();
 
   drawNightOverlay(ctx, world, camera, darkness, viewWidth, viewHeight);
+  drawFireflies(ctx, world, camera, time);
+  drawTorchGlow(ctx, player, camera, darkness);
+  drawRain(ctx, world, viewWidth, viewHeight);
 
   if (screen === SCREEN_PLAY || screen === SCREEN_OVER || screen === SCREEN_WIN) {
     drawHud(ctx, world, player, viewWidth);
+    drawMinimap(ctx, world, player, viewWidth, viewHeight);
   }
   if (screen === SCREEN_TITLE) drawTitleScreen(ctx, world, player, time);
   if (screen === SCREEN_OVER) drawEndScreen(ctx, world, player, false);
